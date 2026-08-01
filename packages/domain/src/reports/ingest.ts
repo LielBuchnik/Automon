@@ -15,6 +15,7 @@ import {
 } from "@automon/database";
 import { outboxIdempotencyKey, parseApiKeyToken, verifyApiKeySecret } from "../api-keys/crypto.js";
 import { unauthorized, unprocessable } from "../errors.js";
+import { openOrReuseIncident, resolveActiveIncident } from "../incidents/service.js";
 import {
   assertJsonDepth,
   calculateDeadlines,
@@ -152,6 +153,7 @@ export async function ingestReport(
   apiKey: AuthenticatedApiKey,
   input: CreateReportInput,
   limits: ReportLimits,
+  options: { now?: Date } = {},
 ): Promise<IngestReportResult> {
   try {
     assertJsonDepth(input.payload ?? {}, limits.maxJsonDepth);
@@ -215,9 +217,13 @@ export async function ingestReport(
         };
       }
 
-      const receivedAt = new Date();
+      const receivedAt = options.now ?? new Date();
       const clientStartedAt = input.startedAt ? new Date(input.startedAt) : null;
       const clientFinishedAt = input.finishedAt ? new Date(input.finishedAt) : null;
+      const effectiveReportAt = clientFinishedAt ?? receivedAt;
+      const isEffective =
+        autoEnv.lastReportAt === null ||
+        effectiveReportAt.getTime() >= autoEnv.lastReportAt.getTime();
 
       const [run] = await tx
         .insert(runs)
@@ -234,7 +240,7 @@ export async function ingestReport(
           message: input.message,
           summary: input.summary ?? null,
           receivedAt,
-          effectiveReportAt: receivedAt,
+          effectiveReportAt,
           schemaVersion: input.schemaVersion ?? 1,
           payload: input.payload ?? {},
           metadata: input.metadata ?? {},
@@ -304,21 +310,57 @@ export async function ingestReport(
         );
       }
 
+      // Historical reports are stored but must not mutate health or resolve incidents.
+      if (!isEffective) {
+        await tx.insert(outboxEvents).values({
+          organizationId: apiKey.organizationId,
+          eventType: "run.received",
+          aggregateType: "run",
+          aggregateId: run.id,
+          payload: {
+            runId: run.id,
+            status: run.status,
+            historical: true,
+            automationId: apiKey.automationId,
+            environmentId: apiKey.environmentId,
+          },
+          idempotencyKey: outboxIdempotencyKey(run.id, "run.received"),
+        });
+        const automation = await tx.query.automations.findFirst({
+          where: eq(automations.id, apiKey.automationId),
+        });
+        const environment = await tx.query.environments.findFirst({
+          where: eq(environments.id, apiKey.environmentId),
+        });
+        return {
+          runId: run.id,
+          duplicate: false,
+          status: run.status,
+          receivedAt: receivedAt.toISOString(),
+          automation: automation?.slug,
+          environment: environment?.slug,
+          health: autoEnv.currentHealth,
+          nextExpectedAt: autoEnv.nextExpectedAt?.toISOString() ?? null,
+          missingAt: autoEnv.missingAt?.toISOString() ?? null,
+        };
+      }
+
+      const previousHealth = autoEnv.currentHealth;
       const isFirstReport = autoEnv.firstReportAt === null;
-      const monitoringActive = autoEnv.monitoringEnabled && autoEnv.currentHealth !== "maintenance";
-      let nextHealth = autoEnv.currentHealth;
+      const monitoringActive = autoEnv.monitoringEnabled && previousHealth !== "maintenance";
+      let nextHealth = previousHealth;
       let nextExpectedAt = autoEnv.nextExpectedAt;
       let missingAt = autoEnv.missingAt;
       let healthChangedAt = autoEnv.currentHealthChangedAt;
 
       if (!autoEnv.monitoringEnabled) {
         nextHealth = "disabled";
-      } else if (autoEnv.currentHealth === "maintenance") {
+      } else if (previousHealth === "maintenance") {
         nextHealth = "maintenance";
       } else {
         nextHealth = mapStatusToHealth(input.status);
         const deadlines = calculateDeadlines(
-          receivedAt,
+          effectiveReportAt,
           autoEnv.intervalSeconds,
           autoEnv.gracePeriodSeconds,
         );
@@ -326,7 +368,7 @@ export async function ingestReport(
         missingAt = deadlines.missingAt;
       }
 
-      if (nextHealth !== autoEnv.currentHealth) {
+      if (nextHealth !== previousHealth) {
         healthChangedAt = receivedAt;
       }
 
@@ -347,6 +389,70 @@ export async function ingestReport(
           version: sql`${automationEnvironments.version} + 1`,
         })
         .where(eq(automationEnvironments.id, autoEnv.id));
+
+      // Missing recovery / resume — only for newly accepted effective reports.
+      if (previousHealth === "missing" && monitoringActive) {
+        if (input.status === "success") {
+          await resolveActiveIncident(tx, {
+            organizationId: apiKey.organizationId,
+            automationEnvironmentId: autoEnv.id,
+            incidentType: "missing",
+            resolutionRunId: run.id,
+            eventType: "reporting.recovered",
+            eventPayload: { runId: run.id, status: input.status },
+            now: receivedAt,
+          });
+        } else if (input.status === "warning") {
+          await resolveActiveIncident(tx, {
+            organizationId: apiKey.organizationId,
+            automationEnvironmentId: autoEnv.id,
+            incidentType: "missing",
+            resolutionRunId: run.id,
+            eventType: "reporting.resumed",
+            eventPayload: { runId: run.id, status: input.status },
+            now: receivedAt,
+          });
+        } else if (input.status === "failure") {
+          await resolveActiveIncident(tx, {
+            organizationId: apiKey.organizationId,
+            automationEnvironmentId: autoEnv.id,
+            incidentType: "missing",
+            resolutionRunId: run.id,
+            eventType: "reporting.resumed_but_failed",
+            eventPayload: { runId: run.id, status: input.status },
+            now: receivedAt,
+          });
+        }
+      }
+
+      // Failure incident policy: open/reuse on failure; resolve on success/warning.
+      // Warning incidents are intentionally not opened (MVP alert-via-outbox policy).
+      if (monitoringActive) {
+        if (input.status === "failure") {
+          await openOrReuseIncident(tx, {
+            organizationId: apiKey.organizationId,
+            automationEnvironmentId: autoEnv.id,
+            incidentType: "failure",
+            severity: input.severity ?? "high",
+            title: "Automation reported failure",
+            summary: input.message,
+            openingRunId: run.id,
+            eventType: "health.failing",
+            eventPayload: { runId: run.id, message: input.message },
+            now: receivedAt,
+          });
+        } else if (input.status === "success" || input.status === "warning") {
+          await resolveActiveIncident(tx, {
+            organizationId: apiKey.organizationId,
+            automationEnvironmentId: autoEnv.id,
+            incidentType: "failure",
+            resolutionRunId: run.id,
+            eventType: input.status === "success" ? "reporting.recovered" : "incident.resolved",
+            eventPayload: { runId: run.id, status: input.status, via: "failure_cleared" },
+            now: receivedAt,
+          });
+        }
+      }
 
       const outboxRows: {
         organizationId: string;
@@ -401,14 +507,14 @@ export async function ingestReport(
           idempotencyKey: outboxIdempotencyKey(run.id, "automation.first_report_received"),
         });
       }
-      if (nextHealth !== autoEnv.currentHealth) {
+      if (nextHealth !== previousHealth) {
         outboxRows.push({
           organizationId: apiKey.organizationId,
           eventType: "automation.health_changed",
           aggregateType: "automation_environment",
           aggregateId: autoEnv.id,
           payload: {
-            from: autoEnv.currentHealth,
+            from: previousHealth,
             to: nextHealth,
             runId: run.id,
           },
@@ -417,7 +523,6 @@ export async function ingestReport(
       }
 
       await tx.insert(outboxEvents).values(outboxRows);
-
       const automation = await tx.query.automations.findFirst({
         where: eq(automations.id, apiKey.automationId),
       });

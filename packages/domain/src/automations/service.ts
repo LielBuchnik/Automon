@@ -166,6 +166,7 @@ function mapDetails(
       : (row.automationEnvironment.nextExpectedAt?.toISOString() ?? "—"),
     latestReportMessage: latestRun?.message ?? null,
     lastEffectiveRunId: row.automationEnvironment.lastEffectiveRunId,
+    automationEnvironmentId: row.automationEnvironment.id,
   };
 }
 export async function listEnvironments(db: Db, actor: Actor) {

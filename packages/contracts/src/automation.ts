@@ -121,6 +121,7 @@ export const automationDetailsSchema = automationListItemSchema.extend({
   nextExpectedLabel: z.string(),
   latestReportMessage: z.string().nullable(),
   lastEffectiveRunId: z.string().uuid().nullable(),
+  automationEnvironmentId: z.string().uuid(),
 });
 
 export type CreateAutomationInput = z.infer<typeof createAutomationSchema>;

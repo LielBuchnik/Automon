@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   doublePrecision,
   integer,
   jsonb,
@@ -88,7 +89,13 @@ export const runMetrics = pgTable(
     unit: text("unit"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("run_metrics_run_idx").on(table.runId)],
+  (table) => [
+    index("run_metrics_run_idx").on(table.runId),
+    check(
+      "run_metrics_value_present_check",
+      sql`${table.numericValue} is not null or ${table.textValue} is not null`,
+    ),
+  ],
 );
 
 export const runErrors = pgTable(

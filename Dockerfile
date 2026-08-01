@@ -56,6 +56,8 @@ COPY --from=deps /app /app
 COPY --from=build /app/packages/config/dist /app/packages/config/dist
 COPY --from=build /app/packages/logger/dist /app/packages/logger/dist
 COPY --from=build /app/packages/database/dist /app/packages/database/dist
+COPY --from=build /app/packages/domain/dist /app/packages/domain/dist
+COPY --from=build /app/packages/contracts/dist /app/packages/contracts/dist
 COPY --from=build /app/apps/worker/dist /app/apps/worker/dist
 WORKDIR /app/apps/worker
 CMD ["node", "dist/index.js"]

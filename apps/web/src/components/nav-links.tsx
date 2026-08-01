@@ -7,8 +7,9 @@ import { cn } from "@/lib/utils";
 const navItems = [
   { href: "/", label: "Dashboard" },
   { href: "/automations", label: "Automations" },
+  { href: "/missing", label: "Missing" },
+  { href: "/incidents", label: "Incidents" },
 ];
-
 export function NavLinks() {
   const pathname = usePathname();
 

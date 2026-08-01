@@ -41,6 +41,15 @@ export const envSchema = z
     REPORT_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
     REPORT_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
 
+    EVALUATOR_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
+    EVALUATOR_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(100),
+    OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+    OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(5_000),
+    NOTIFICATION_FORCE_FAIL: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+
     API_HOST: z.string().default("0.0.0.0"),
     API_PORT: z.coerce.number().int().positive().default(4000),
 

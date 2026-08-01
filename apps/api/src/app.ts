@@ -10,6 +10,7 @@ import type { Redis } from "ioredis";
 import { registerApiKeyRoutes } from "./routes/api-keys.js";
 import { registerAutomationRoutes } from "./routes/automations.js";
 import { registerHealthRoutes } from "./routes/health.js";
+import { registerIncidentRoutes } from "./routes/incidents.js";
 import { registerReportRoutes } from "./routes/reports.js";
 
 export type AppDeps = {
@@ -69,6 +70,7 @@ export async function buildApp(deps: AppDeps) {
   await registerAutomationRoutes(app, deps);
   await registerApiKeyRoutes(app, deps);
   await registerReportRoutes(app, deps);
+  await registerIncidentRoutes(app, deps);
 
   return app;
 }

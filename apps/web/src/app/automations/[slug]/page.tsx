@@ -1,6 +1,11 @@
 import { notFound } from "next/navigation";
 import { canEditAutomation, canManageApiKeys } from "@automon/auth";
-import { DomainError, getAutomationBySlug, listApiKeysForAutomation } from "@automon/domain";
+import {
+  DomainError,
+  findActiveIncident,
+  getAutomationBySlug,
+  listApiKeysForAutomation,
+} from "@automon/domain";
 import { AppShell } from "@/components/app-shell";
 import { HealthBadge } from "@/components/health-badge";
 import { Badge } from "@/components/ui/badge";
@@ -46,11 +51,17 @@ export default async function AutomationDetailPage({
     session.user.id,
   );
   const canManageKeys = canManageApiKeys(session.organization!.role);
+  const { db } = getDb();
   let existingKeys: Awaited<ReturnType<typeof listApiKeysForAutomation>> = [];
   if (canManageKeys) {
-    const { db } = getDb();
     existingKeys = await listApiKeysForAutomation(db, actor, slug);
   }
+  const activeMissing = await findActiveIncident(
+    db,
+    actor.organizationId,
+    automation.automationEnvironmentId,
+    "missing",
+  );
 
   return (
     <AppShell session={session}>
@@ -136,6 +147,23 @@ export default async function AutomationDetailPage({
                 </dt>
                 <dd className="mt-1 font-medium">{automation.latestReportMessage ?? "—"}</dd>
               </div>
+              {activeMissing ? (
+                <div className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 p-3">
+                  <p className="font-medium text-red-800" data-testid="active-missing-incident">
+                    Active missing incident · {activeMissing.status}
+                  </p>
+                  <p className="mt-1 text-sm text-red-700">
+                    Opened {activeMissing.openedAt.toISOString()}
+                  </p>
+                  <Button
+                    className="mt-3"
+                    href={`/incidents/${activeMissing.id}`}
+                    variant="outline"
+                  >
+                    View incident
+                  </Button>
+                </div>
+              ) : null}
               {automation.lastEffectiveRunId ? (
                 <div className="sm:col-span-2">
                   <Button

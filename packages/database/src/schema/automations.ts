@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  index,
   integer,
   pgEnum,
   pgTable,
@@ -137,6 +138,16 @@ export const automationEnvironments = pgTable(
       table.automationId,
       table.environmentId,
     ),
+    index("automation_environments_next_expected_idx")
+      .on(table.nextExpectedAt)
+      .where(
+        sql`${table.monitoringEnabled} = true and ${table.nextExpectedAt} is not null and ${table.currentHealth} in ('healthy', 'warning', 'failing', 'unknown')`,
+      ),
+    index("automation_environments_missing_at_idx")
+      .on(table.missingAt)
+      .where(
+        sql`${table.monitoringEnabled} = true and ${table.missingAt} is not null and ${table.currentHealth} in ('healthy', 'warning', 'failing', 'delayed', 'unknown')`,
+      ),
   ],
 );
 

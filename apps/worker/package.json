@@ -14,7 +14,9 @@
   "dependencies": {
     "@automon/config": "workspace:*",
     "@automon/database": "workspace:*",
+    "@automon/domain": "workspace:*",
     "@automon/logger": "workspace:*",
+    "bullmq": "^5.53.2",
     "ioredis": "^5.6.1"
   },
   "devDependencies": {
