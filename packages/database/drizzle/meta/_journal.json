@@ -36,6 +36,13 @@
       "when": 1785589663980,
       "tag": "0004_goofy_invaders",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785592000000,
+      "tag": "0005_phase6_admin",
+      "breakpoints": true
     }
   ]
 }

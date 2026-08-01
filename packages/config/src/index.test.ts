@@ -8,6 +8,7 @@ const validEnv = {
   REDIS_URL: "redis://localhost:6379",
   BETTER_AUTH_SECRET: "abcdefghijklmnopqrstuvwxyz012345",
   API_KEY_PEPPER: "abcdefghijklmnopqrstuvwxyz012345pepper",
+  NOTIFICATION_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   BETTER_AUTH_URL: "http://localhost:3000",
   WEB_URL: "http://localhost:3000",
   API_URL: "http://localhost:4000",
@@ -63,6 +64,16 @@ describe("loadEnv", () => {
         API_KEY_PEPPER: "dev-only-change-me-api-key-pepper-32chars",
       }),
     ).toThrow(/API_KEY_PEPPER/);
+  });
+
+  it("rejects unsafe production notification encryption keys", () => {
+    expect(() =>
+      loadEnv({
+        ...validEnv,
+        NODE_ENV: "production",
+        NOTIFICATION_ENCRYPTION_KEY: "dev-only-change-me-notification-encryption-key!!",
+      }),
+    ).toThrow(/NOTIFICATION_ENCRYPTION_KEY/);
   });
 });
 

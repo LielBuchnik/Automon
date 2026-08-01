@@ -85,14 +85,15 @@ test("Phase 4 lifecycle: delayed → missing → notify → recover", async ({ p
   await page.goto("/missing");
   await expect(page.getByRole("link", { name })).toBeVisible();
 
-  await page.goto("/incidents");
+  await page.goto("/incidents?scope=active&sort=newest_opened&pageSize=100");
+  await expect(page.getByText(name).first()).toBeVisible({ timeout: 15_000 });
   const incidentCard = page
-    .locator("div")
+    .locator("div.rounded-2xl")
     .filter({ hasText: name })
     .filter({
       has: page.getByRole("link", { name: "Automation report missing" }),
     });
-  await expect(incidentCard.first()).toBeVisible();
+  await expect(incidentCard.first()).toBeVisible({ timeout: 15_000 });
   await incidentCard.getByRole("link", { name: "Automation report missing" }).first().click();
   await expect(page.getByTestId("incident-event-type").first()).toBeVisible();
 

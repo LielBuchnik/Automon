@@ -7,15 +7,18 @@ import {
   dispatchOutboxBatch,
   evaluateMonitoringBatch,
   routeOutboxEvent,
+  runRetentionCleanup,
 } from "@automon/domain";
 import { createLogger } from "@automon/logger";
 import {
   JOB_MONITORING_EVALUATE,
   JOB_NOTIFICATIONS_DELIVER,
   JOB_OUTBOX_DISPATCH,
+  JOB_RETENTION_CLEANUP,
   QUEUE_MONITORING,
   QUEUE_NOTIFICATIONS,
   QUEUE_OUTBOX,
+  QUEUE_RETENTION,
 } from "./queues.js";
 
 async function main() {
@@ -34,6 +37,7 @@ async function main() {
   const monitoringQueue = new Queue(QUEUE_MONITORING, { connection });
   const outboxQueue = new Queue(QUEUE_OUTBOX, { connection });
   const notificationsQueue = new Queue(QUEUE_NOTIFICATIONS, { connection });
+  const retentionQueue = new Queue(QUEUE_RETENTION, { connection });
 
   const workers: Worker[] = [];
   let shuttingDown = false;
@@ -43,7 +47,12 @@ async function main() {
     shuttingDown = true;
     logger.info({ signal }, "Shutting down worker");
     await Promise.all(workers.map((worker) => worker.close()));
-    await Promise.all([monitoringQueue.close(), outboxQueue.close(), notificationsQueue.close()]);
+    await Promise.all([
+      monitoringQueue.close(),
+      outboxQueue.close(),
+      notificationsQueue.close(),
+      retentionQueue.close(),
+    ]);
     try {
       await redis.quit();
     } catch (error) {
@@ -93,6 +102,16 @@ async function main() {
       jobId: "outbox.dispatch.repeat",
       removeOnComplete: 100,
       removeOnFail: 100,
+    },
+  );
+  await retentionQueue.add(
+    JOB_RETENTION_CLEANUP,
+    {},
+    {
+      repeat: { every: env.RETENTION_INTERVAL_MS },
+      jobId: "retention.cleanup.repeat",
+      removeOnComplete: 50,
+      removeOnFail: 50,
     },
   );
 
@@ -153,11 +172,16 @@ async function main() {
         const result = await deliverNotificationFromOutbox(database.db, {
           outboxEventId,
           forceFail: env.NOTIFICATION_FORCE_FAIL,
+          encryptionKey: env.NOTIFICATION_ENCRYPTION_KEY,
+          nodeEnv: env.NODE_ENV,
+          allowPrivate: env.ALLOW_PRIVATE_WEBHOOK_URLS,
+          defaultTimeoutMs: env.WEBHOOK_DEFAULT_TIMEOUT_MS,
         });
         logger.info(
           {
             outboxEventId,
-            deliveryId: result.deliveryId,
+            deliveryIds: result.deliveryIds,
+            matchedRules: result.matchedRules,
             status: result.status,
             duplicate: result.duplicate,
             eventType: job.data.eventType,
@@ -167,6 +191,20 @@ async function main() {
         return result;
       },
       { connection, concurrency: 5 },
+    ),
+  );
+
+  workers.push(
+    new Worker(
+      QUEUE_RETENTION,
+      async () => {
+        const stats = await runRetentionCleanup(database.db, {
+          batchSize: env.RETENTION_BATCH_SIZE,
+        });
+        logger.info({ stats }, "Retention cleanup complete");
+        return stats;
+      },
+      { connection, concurrency: 1 },
     ),
   );
 

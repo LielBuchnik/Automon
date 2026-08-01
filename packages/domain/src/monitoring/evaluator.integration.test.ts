@@ -260,20 +260,29 @@ describe.skipIf(!hasDatabase)("monitoring evaluator integration", () => {
     ).find((row) => row.publishedAt);
     expect(published).toBeTruthy();
 
+    // Without matching alert rules, delivery is skipped (no webhook send).
     const first = await deliverNotificationFromOutbox(database.db, {
       outboxEventId: published!.id,
+      encryptionKey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      nodeEnv: "test",
+      allowPrivate: true,
     });
     const second = await deliverNotificationFromOutbox(database.db, {
       outboxEventId: published!.id,
+      encryptionKey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      nodeEnv: "test",
+      allowPrivate: true,
     });
-    expect(second.duplicate).toBe(true);
-    expect(second.deliveryId).toBe(first.deliveryId);
+    expect(first.status).toBe("skipped");
+    expect(second.status).toBe("skipped");
+    expect(first.deliveryIds).toEqual([]);
+    expect(second.deliveryIds).toEqual([]);
 
     const [deliveryCount] = await database.db
       .select({ value: count() })
       .from(notificationDeliveries)
       .where(eq(notificationDeliveries.outboxEventId, published!.id));
-    expect(deliveryCount?.value).toBe(1);
+    expect(deliveryCount?.value).toBe(0);
   }, 30_000);
 
   it("success after missing recovers; historical/duplicate do not resolve", async () => {

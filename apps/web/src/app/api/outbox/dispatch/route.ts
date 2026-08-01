@@ -22,6 +22,10 @@ export async function POST() {
     await deliverNotificationFromOutbox(db, {
       outboxEventId: event.eventId,
       forceFail,
+      encryptionKey: env.NOTIFICATION_ENCRYPTION_KEY,
+      nodeEnv: env.NODE_ENV,
+      allowPrivate: env.ALLOW_PRIVATE_WEBHOOK_URLS,
+      defaultTimeoutMs: env.WEBHOOK_DEFAULT_TIMEOUT_MS,
     });
   });
   return NextResponse.json({ data: { ...stats, testOnly: true } });

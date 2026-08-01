@@ -285,6 +285,21 @@ export async function acknowledgeIncident(
       createdAt: now,
     });
 
+    await tx.insert(outboxEvents).values({
+      organizationId: actor.organizationId,
+      eventType: "incident.acknowledged",
+      aggregateType: "incident",
+      aggregateId: incident.id,
+      payload: {
+        incidentId: incident.id,
+        incidentType: incident.incidentType,
+        automationEnvironmentId: incident.automationEnvironmentId,
+        acknowledgedBy: actor.userId,
+      },
+      idempotencyKey: `incident:${incident.id}:incident.acknowledged:${now.toISOString()}`,
+      createdAt: now,
+    });
+
     return updated!;
   });
 }

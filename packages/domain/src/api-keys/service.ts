@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { canManageApiKeys } from "@automon/auth";
+import { canManageApiKeys, canViewAutomations } from "@automon/auth";
 import type { CreateApiKeyInput } from "@automon/contracts";
 import {
   apiKeys,
@@ -142,7 +142,9 @@ export async function listApiKeysForAutomation(
   actor: Actor,
   automationSlug: string,
 ): Promise<ApiKeyListItem[]> {
-  assertCanManageKeys(actor);
+  if (!canViewAutomations(actor.role)) {
+    throw forbidden();
+  }
   const automation = await db.query.automations.findFirst({
     where: and(
       eq(automations.organizationId, actor.organizationId),

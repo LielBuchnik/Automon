@@ -9,6 +9,7 @@ const navItems = [
   { href: "/automations", label: "Automations" },
   { href: "/missing", label: "Missing" },
   { href: "/incidents", label: "Incidents" },
+  { href: "/settings", label: "Settings" },
 ];
 export function NavLinks() {
   const pathname = usePathname();

@@ -117,6 +117,10 @@ export async function registerIncidentRoutes(app: FastifyInstance, deps: AppDeps
         await deliverNotificationFromOutbox(db, {
           outboxEventId: event.eventId,
           forceFail: deps.env.NOTIFICATION_FORCE_FAIL,
+          encryptionKey: deps.env.NOTIFICATION_ENCRYPTION_KEY,
+          nodeEnv: deps.env.NODE_ENV,
+          allowPrivate: deps.env.ALLOW_PRIVATE_WEBHOOK_URLS,
+          defaultTimeoutMs: deps.env.WEBHOOK_DEFAULT_TIMEOUT_MS,
         });
       });
       return { data: { ...stats, testOnly: true } };

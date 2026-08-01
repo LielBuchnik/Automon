@@ -31,6 +31,24 @@ export const envSchema = z
     /** Pepper for API-key secret digests. Never store or log the plaintext key. */
     API_KEY_PEPPER: z.string().min(32, "API_KEY_PEPPER must be at least 32 characters"),
 
+    /**
+     * AES-256-GCM key for notification channel configuration.
+     * Accepts 64 hex chars or base64 that decodes to 32 bytes.
+     */
+    NOTIFICATION_ENCRYPTION_KEY: z
+      .string()
+      .min(32, "NOTIFICATION_ENCRYPTION_KEY must be at least 32 characters"),
+
+    /** When true, production may deliver webhooks to private/RFC1918 destinations. */
+    ALLOW_PRIVATE_WEBHOOK_URLS: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+
+    WEBHOOK_DEFAULT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
+    RETENTION_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
+    RETENTION_INTERVAL_MS: z.coerce.number().int().positive().default(3_600_000),
+
     REPORT_MAX_BODY_BYTES: z.coerce.number().int().positive().default(1_048_576),
     REPORT_MAX_METRICS: z.coerce.number().int().positive().default(50),
     REPORT_MAX_ERRORS: z.coerce.number().int().positive().default(50),
@@ -99,6 +117,15 @@ export const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ["API_KEY_PEPPER"],
         message: "Production API_KEY_PEPPER looks like a development default. Set a unique pepper.",
+      });
+    }
+
+    if (UNSAFE_SECRET_PATTERNS.some((pattern) => pattern.test(env.NOTIFICATION_ENCRYPTION_KEY))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["NOTIFICATION_ENCRYPTION_KEY"],
+        message:
+          "Production NOTIFICATION_ENCRYPTION_KEY looks like a development default. Set a unique key.",
       });
     }
   });
