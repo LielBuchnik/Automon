@@ -10,7 +10,9 @@ test("admin creates automation and sees waiting for first report", async ({ page
   await page.getByLabel("Email").fill("admin@automon.local");
   await page.getByLabel("Password").fill("password123");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Authenticated")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible({
+    timeout: 30_000,
+  });
 
   await page.goto("/automations");
   await expect(page.getByRole("heading", { name: "Automations" })).toBeVisible({ timeout: 30_000 });
@@ -43,6 +45,7 @@ test("admin creates automation and sees waiting for first report", async ({ page
   await page.goto("/automations");
   await page.getByLabel("Search").fill(name);
   await page.getByRole("button", { name: "Apply filters" }).click();
-  await expect(page.getByRole("link", { name: new RegExp(name) })).toBeVisible();
-  await expect(page.getByText("Latest report: Never").first()).toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: name });
+  await expect(row).toBeVisible();
+  await expect(row.getByText("Unknown")).toBeVisible();
 });

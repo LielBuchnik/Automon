@@ -4,20 +4,25 @@ import { getDb } from "@/lib/db";
 import { getServerEnv } from "@/lib/env";
 import { requirePageOrganization } from "@/lib/session";
 
-/** Admin-only helper: publish unpublished outbox rows via in-process test transport. */
+/** Development/test-only outbox helper. Disabled unless ENABLE_TEST_CLOCK_ENDPOINTS=true. */
 export async function POST() {
+  const env = getServerEnv();
+  if (env.NODE_ENV === "production" || !env.ENABLE_TEST_CLOCK_ENDPOINTS) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
   const session = await requirePageOrganization();
   if (session.organization?.role !== "admin") {
     return NextResponse.json({ error: "Admin role required" }, { status: 403 });
   }
 
   const { db } = getDb();
-  const forceFail = getServerEnv().NOTIFICATION_FORCE_FAIL;
+  const forceFail = env.NOTIFICATION_FORCE_FAIL;
   const stats = await dispatchOutboxBatch(db, async (event) => {
     await deliverNotificationFromOutbox(db, {
       outboxEventId: event.eventId,
       forceFail,
     });
   });
-  return NextResponse.json({ data: stats });
+  return NextResponse.json({ data: { ...stats, testOnly: true } });
 }

@@ -83,7 +83,14 @@ export const incidentEvents = pgTable(
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("incident_events_incident_idx").on(table.incidentId, table.createdAt)],
+  (table) => [
+    index("incident_events_incident_idx").on(table.incidentId, table.createdAt),
+    index("incident_events_org_type_created_idx").on(
+      table.organizationId,
+      table.eventType,
+      table.createdAt,
+    ),
+  ],
 );
 
 export const incidentsRelations = relations(incidents, ({ one, many }) => ({

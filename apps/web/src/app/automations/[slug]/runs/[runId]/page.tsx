@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
-import { getRunDetails } from "@automon/domain";
+import { getAdjacentRuns, getRunDetails } from "@automon/domain";
 import { AppShell } from "@/components/app-shell";
+import { RelativeTime } from "@/components/relative-time";
 import { SafeJson } from "@/components/safe-json";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,11 +19,20 @@ export default async function RunDetailsPage({
   const session = await requirePageOrganization();
   const { slug, runId } = await params;
   const { db } = getDb();
+  const actor = {
+    userId: session.user.id,
+    organizationId: session.organization!.id,
+    role: session.organization!.role,
+  };
   const run = await getRunDetails(db, session.organization!.id, runId);
 
   if (!run || run.automation.slug !== slug) {
     notFound();
   }
+
+  const adjacent = await getAdjacentRuns(db, actor, run.id);
+  const source = (run.source ?? {}) as Record<string, unknown>;
+  const git = (run.git ?? {}) as Record<string, unknown>;
 
   return (
     <AppShell session={session}>
@@ -38,10 +48,31 @@ export default async function RunDetailsPage({
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-3xl font-semibold tracking-tight text-ink-950">Run details</h1>
             <Badge variant="secondary">{run.status}</Badge>
+            {run.severity ? <Badge variant="muted">{run.severity}</Badge> : null}
           </div>
           <p className="text-sm text-ink-500">
             {run.automation.name} · {run.environment.name}
           </p>
+          <div className="flex flex-wrap gap-2">
+            {adjacent.previousId ? (
+              <Button
+                href={`/automations/${slug}/runs/${adjacent.previousId}`}
+                variant="outline"
+                aria-label="Previous run"
+              >
+                Previous run
+              </Button>
+            ) : null}
+            {adjacent.nextId ? (
+              <Button
+                href={`/automations/${slug}/runs/${adjacent.nextId}`}
+                variant="outline"
+                aria-label="Next run"
+              >
+                Next run
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         <Card>
@@ -62,7 +93,29 @@ export default async function RunDetailsPage({
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">
                 Received at
               </p>
-              <p className="mt-1 font-medium">{run.receivedAt.toISOString()}</p>
+              <p className="mt-1 font-medium">
+                <RelativeTime value={run.receivedAt} />
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+                External run ID
+              </p>
+              <p className="mt-1 font-medium">{run.externalRunId ?? "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Source</p>
+              <p className="mt-1 font-medium">
+                {source.type ? String(source.type) : "—"}
+                {source.url ? ` · ${String(source.url)}` : ""}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Git</p>
+              <p className="mt-1 font-medium">
+                {git.branch ? String(git.branch) : "—"}
+                {git.sha ? ` · ${String(git.sha).slice(0, 12)}` : ""}
+              </p>
             </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Duration</p>

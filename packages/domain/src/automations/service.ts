@@ -1,17 +1,19 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { canCreateAutomation, canEditAutomation, canViewAutomations } from "@automon/auth";
-import type {
-  AutomationDetails,
-  AutomationListItem,
-  CreateAutomationInput,
-  ListAutomationsQuery,
-  UpdateAutomationInput,
+import {
+  listAutomationsQuerySchema,
+  type AutomationDetails,
+  type AutomationListItem,
+  type CreateAutomationInput,
+  type ListAutomationsQuery,
+  type UpdateAutomationInput,
 } from "@automon/contracts";
 import {
   automationEnvironments,
   automationTags,
   automations,
   environments,
+  incidents,
   organizationMemberships,
   runs,
   tags,
@@ -21,6 +23,7 @@ import {
   type OrganizationRole,
 } from "@automon/database";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
+import { calculateSuccessRate, overdueSeconds, successRateWindowStart } from "../ops/stats.js";
 import {
   assertValidGracePeriod,
   formatInterval,
@@ -137,6 +140,7 @@ function mapDetails(
     description: row.automation.description,
     category: row.automation.category,
     enabled: row.automation.enabled,
+    monitoringEnabled: row.automationEnvironment.monitoringEnabled,
     currentHealth: row.automationEnvironment.currentHealth,
     environment: {
       id: row.environment.id,
@@ -145,21 +149,30 @@ function mapDetails(
       isProduction: row.environment.isProduction,
     },
     primaryOwner: row.owner,
+    team: row.team,
     tags: row.tagRows,
     intervalSeconds: row.automationEnvironment.intervalSeconds,
     gracePeriodSeconds: row.automationEnvironment.gracePeriodSeconds,
     latestReportLabel: latestReportAt ?? "Never",
     latestReportStatus: latestRun?.status ?? null,
     latestReportAt,
+    nextExpectedAt: row.automationEnvironment.nextExpectedAt?.toISOString() ?? null,
+    missingAt: row.automationEnvironment.missingAt?.toISOString() ?? null,
+    overdueSeconds: null,
     waitingForFirstReport: waiting,
-    team: row.team,
-    monitoringEnabled: row.automationEnvironment.monitoringEnabled,
+    successRate: null,
+    warningRate: null,
+    runCount: 0,
+    averageDurationMs: null,
+    activeIncident: null,
+    sourceType: null,
     timezone: row.automationEnvironment.timezone,
     monitoringStartsAt: row.automationEnvironment.monitoringStartsAt?.toISOString() ?? null,
     maxRuntimeSeconds: row.automationEnvironment.maxRuntimeSeconds,
-    nextExpectedAt: row.automationEnvironment.nextExpectedAt?.toISOString() ?? null,
-    missingAt: row.automationEnvironment.missingAt?.toISOString() ?? null,
     firstReportAt: row.automationEnvironment.firstReportAt?.toISOString() ?? null,
+    lastSuccessAt: row.automationEnvironment.lastSuccessAt?.toISOString() ?? null,
+    lastWarningAt: row.automationEnvironment.lastWarningAt?.toISOString() ?? null,
+    lastFailureAt: row.automationEnvironment.lastFailureAt?.toISOString() ?? null,
     statusMessage: waiting ? initial.statusMessage : row.automationEnvironment.currentHealth,
     nextExpectedLabel: waiting
       ? initial.nextExpectedLabel
@@ -392,9 +405,11 @@ export async function getAutomationBySlug(
 export async function listAutomations(
   db: Db,
   actor: Actor,
-  query: ListAutomationsQuery,
+  rawQuery: Partial<ListAutomationsQuery> & Record<string, unknown> = {},
+  now = new Date(),
 ): Promise<{ items: AutomationListItem[]; total: number; page: number; pageSize: number }> {
   assertCanView(actor);
+  const query = listAutomationsQuerySchema.parse(rawQuery);
 
   const filters = [
     eq(automations.organizationId, actor.organizationId),
@@ -402,8 +417,29 @@ export async function listAutomations(
     eq(automationEnvironments.organizationId, actor.organizationId),
   ];
 
-  if (query.q) {
-    filters.push(ilike(automations.name, `%${query.q}%`));
+  const quick = query.quick ?? "all";
+  if (quick === "attention") {
+    filters.push(
+      inArray(automationEnvironments.currentHealth, ["missing", "failing", "delayed", "warning"]),
+    );
+  } else if (
+    quick === "missing" ||
+    quick === "failing" ||
+    quick === "delayed" ||
+    quick === "warning" ||
+    quick === "healthy" ||
+    quick === "disabled" ||
+    quick === "maintenance"
+  ) {
+    filters.push(eq(automationEnvironments.currentHealth, quick));
+  } else if (quick === "mine") {
+    filters.push(eq(automations.primaryOwnerId, actor.userId));
+  } else if (quick === "production") {
+    filters.push(eq(environments.isProduction, true));
+  }
+
+  if (query.health) {
+    filters.push(eq(automationEnvironments.currentHealth, query.health));
   }
   if (query.category) {
     filters.push(eq(automations.category, query.category));
@@ -413,6 +449,29 @@ export async function listAutomations(
   }
   if (query.environmentId) {
     filters.push(eq(automationEnvironments.environmentId, query.environmentId));
+  }
+  if (query.ownerId) {
+    filters.push(eq(automations.primaryOwnerId, query.ownerId));
+  }
+  if (query.teamId) {
+    filters.push(eq(automations.teamId, query.teamId));
+  }
+  if (query.reportAgeHours) {
+    const cutoff = new Date(now.getTime() - query.reportAgeHours * 60 * 60 * 1000);
+    filters.push(gte(automationEnvironments.lastReportAt, cutoff));
+  }
+
+  if (query.q) {
+    const pattern = `%${query.q}%`;
+    filters.push(
+      or(
+        ilike(automations.name, pattern),
+        ilike(automations.description, pattern),
+        sql`${automations.category}::text ilike ${pattern}`,
+        ilike(user.name, pattern),
+        ilike(user.email, pattern),
+      )!,
+    );
   }
 
   if (query.tag) {
@@ -436,13 +495,86 @@ export async function listAutomations(
     filters.push(inArray(automations.id, automationIdsForTag));
   }
 
+  if (query.activeIncident === true) {
+    filters.push(
+      sql`exists (
+        select 1 from incidents i
+        where i.automation_environment_id = ${automationEnvironments.id}
+          and i.organization_id = ${actor.organizationId}
+          and i.status in ('open','acknowledged','investigating','monitoring')
+      )`,
+    );
+  } else if (query.activeIncident === false) {
+    filters.push(
+      sql`not exists (
+        select 1 from incidents i
+        where i.automation_environment_id = ${automationEnvironments.id}
+          and i.organization_id = ${actor.organizationId}
+          and i.status in ('open','acknowledged','investigating','monitoring')
+      )`,
+    );
+  }
+
   const whereClause = and(...filters);
-  const orderBy = query.sort === "name_desc" ? [desc(automations.name)] : [asc(automations.name)];
+
+  const attentionOrder = sql`case ${automationEnvironments.currentHealth}
+    when 'missing' then 0 when 'failing' then 1 when 'delayed' then 2
+    when 'warning' then 3 when 'stuck' then 4 when 'running' then 5
+    when 'unknown' then 6 when 'healthy' then 7 when 'maintenance' then 8
+    else 9 end`;
+
+  let orderBy;
+  switch (query.sort) {
+    case "name_desc":
+      orderBy = [desc(automations.name)];
+      break;
+    case "name_asc":
+      orderBy = [asc(automations.name)];
+      break;
+    case "latest_report":
+      orderBy = [desc(automationEnvironments.lastReportAt)];
+      break;
+    case "oldest_report":
+      orderBy = [asc(automationEnvironments.lastReportAt)];
+      break;
+    case "most_overdue":
+      orderBy = [asc(automationEnvironments.missingAt), asc(automationEnvironments.nextExpectedAt)];
+      break;
+    case "next_expected":
+      orderBy = [asc(automationEnvironments.nextExpectedAt)];
+      break;
+    case "failing_first":
+      orderBy = [
+        sql`case when ${automationEnvironments.currentHealth} = 'failing' then 0 else 1 end`,
+        desc(automationEnvironments.lastReportAt),
+      ];
+      break;
+    case "missing_first":
+      orderBy = [
+        sql`case when ${automationEnvironments.currentHealth} = 'missing' then 0 else 1 end`,
+        desc(automationEnvironments.lastReportAt),
+      ];
+      break;
+    case "warning_first":
+      orderBy = [
+        sql`case when ${automationEnvironments.currentHealth} = 'warning' then 0 else 1 end`,
+        desc(automationEnvironments.lastReportAt),
+      ];
+      break;
+    case "lowest_success_rate":
+    case "longest_avg_duration":
+    case "attention":
+    default:
+      orderBy = [attentionOrder, desc(automationEnvironments.lastReportAt)];
+      break;
+  }
 
   const [totalRow] = await db
     .select({ value: count() })
     .from(automations)
     .innerJoin(automationEnvironments, eq(automationEnvironments.automationId, automations.id))
+    .innerJoin(environments, eq(environments.id, automationEnvironments.environmentId))
+    .innerJoin(user, eq(user.id, automations.primaryOwnerId))
     .where(whereClause);
 
   const total = totalRow?.value ?? 0;
@@ -454,17 +586,21 @@ export async function listAutomations(
       automationEnvironment: automationEnvironments,
       environment: environments,
       owner: user,
+      team: teams,
     })
     .from(automations)
     .innerJoin(automationEnvironments, eq(automationEnvironments.automationId, automations.id))
     .innerJoin(environments, eq(environments.id, automationEnvironments.environmentId))
     .innerJoin(user, eq(user.id, automations.primaryOwnerId))
+    .leftJoin(teams, eq(teams.id, automations.teamId))
     .where(whereClause)
     .orderBy(...orderBy)
     .limit(query.pageSize)
     .offset(offset);
 
   const ids = rows.map((row) => row.automation.id);
+  const aeIds = rows.map((row) => row.automationEnvironment.id);
+
   const tagLinks =
     ids.length === 0
       ? []
@@ -475,7 +611,6 @@ export async function listAutomations(
           ),
           with: { tag: true },
         });
-
   const tagsByAutomation = new Map<string, { id: string; name: string; slug: string }[]>();
   for (const link of tagLinks) {
     const list = tagsByAutomation.get(link.automationId) ?? [];
@@ -483,37 +618,159 @@ export async function listAutomations(
     tagsByAutomation.set(link.automationId, list);
   }
 
-  const items: AutomationListItem[] = rows.map((row) => {
-    const details = mapDetails({
-      automation: row.automation,
-      environment: row.environment,
-      automationEnvironment: row.automationEnvironment,
-      owner: {
-        id: row.owner.id,
-        name: row.owner.name,
-        email: row.owner.email,
-      },
-      team: null,
-      tagRows: tagsByAutomation.get(row.automation.id) ?? [],
+  const windowStart = successRateWindowStart(now);
+  const statsRows =
+    aeIds.length === 0
+      ? []
+      : await db
+          .select({
+            automationEnvironmentId: runs.automationEnvironmentId,
+            status: runs.status,
+            value: count(),
+            avgDuration: sql<number>`avg(${runs.durationMs})`,
+          })
+          .from(runs)
+          .where(
+            and(
+              eq(runs.organizationId, actor.organizationId),
+              inArray(runs.automationEnvironmentId, aeIds),
+              gte(runs.receivedAt, windowStart),
+            ),
+          )
+          .groupBy(runs.automationEnvironmentId, runs.status);
+
+  const statsByAe = new Map<
+    string,
+    { success: number; warning: number; failure: number; avgDurationMs: number | null }
+  >();
+  for (const row of statsRows) {
+    const current = statsByAe.get(row.automationEnvironmentId) ?? {
+      success: 0,
+      warning: 0,
+      failure: 0,
+      avgDurationMs: null,
+    };
+    if (row.status === "success") current.success = Number(row.value);
+    if (row.status === "warning") current.warning = Number(row.value);
+    if (row.status === "failure") current.failure = Number(row.value);
+    if (row.avgDuration != null) {
+      current.avgDurationMs = Number(row.avgDuration);
+    }
+    statsByAe.set(row.automationEnvironmentId, current);
+  }
+
+  const activeIncidentRows =
+    aeIds.length === 0
+      ? []
+      : await db.query.incidents.findMany({
+          where: and(
+            eq(incidents.organizationId, actor.organizationId),
+            inArray(incidents.automationEnvironmentId, aeIds),
+            inArray(incidents.status, ["open", "acknowledged", "investigating", "monitoring"]),
+          ),
+        });
+  const incidentByAe = new Map(activeIncidentRows.map((i) => [i.automationEnvironmentId, i]));
+
+  const latestRunIds = rows
+    .map((r) => r.automationEnvironment.lastEffectiveRunId)
+    .filter((id): id is string => Boolean(id));
+  const latestRuns =
+    latestRunIds.length === 0
+      ? []
+      : await db.query.runs.findMany({
+          where: inArray(runs.id, latestRunIds),
+        });
+  const latestById = new Map(latestRuns.map((r) => [r.id, r]));
+
+  // Optional post-filter for latestStatus using enriched latest run.
+  let workingRows = rows;
+  if (query.latestStatus) {
+    workingRows = rows.filter((row) => {
+      const run = row.automationEnvironment.lastEffectiveRunId
+        ? latestById.get(row.automationEnvironment.lastEffectiveRunId)
+        : null;
+      return run?.status === query.latestStatus;
     });
+  }
+
+  let items: AutomationListItem[] = workingRows.map((row) => {
+    const latest = row.automationEnvironment.lastEffectiveRunId
+      ? latestById.get(row.automationEnvironment.lastEffectiveRunId)
+      : null;
+    const details = mapDetails(
+      {
+        automation: row.automation,
+        environment: row.environment,
+        automationEnvironment: row.automationEnvironment,
+        owner: {
+          id: row.owner.id,
+          name: row.owner.name,
+          email: row.owner.email,
+        },
+        team: row.team ? { id: row.team.id, name: row.team.name, slug: row.team.slug } : null,
+        tagRows: tagsByAutomation.get(row.automation.id) ?? [],
+      },
+      latest ? { status: latest.status, message: latest.message ?? "" } : null,
+    );
+    const stats = statsByAe.get(row.automationEnvironment.id) ?? {
+      success: 0,
+      warning: 0,
+      failure: 0,
+      avgDurationMs: null,
+    };
+    const rates = calculateSuccessRate(stats);
+    const incident = incidentByAe.get(row.automationEnvironment.id) ?? null;
+    const source = (latest?.source ?? null) as Record<string, unknown> | null;
+
     return {
       id: details.id,
+      automationEnvironmentId: details.automationEnvironmentId,
       name: details.name,
       slug: details.slug,
+      description: details.description,
       category: details.category,
       enabled: details.enabled,
+      monitoringEnabled: details.monitoringEnabled,
       currentHealth: details.currentHealth,
       environment: details.environment,
       primaryOwner: details.primaryOwner,
+      team: details.team,
       tags: details.tags,
       intervalSeconds: details.intervalSeconds,
       gracePeriodSeconds: details.gracePeriodSeconds,
       latestReportLabel: details.latestReportLabel,
       latestReportStatus: details.latestReportStatus,
       latestReportAt: details.latestReportAt,
+      nextExpectedAt: details.nextExpectedAt,
+      missingAt: details.missingAt,
+      overdueSeconds: overdueSeconds(
+        now,
+        details.currentHealth,
+        row.automationEnvironment.nextExpectedAt,
+        row.automationEnvironment.missingAt,
+      ),
       waitingForFirstReport: details.waitingForFirstReport,
+      successRate: rates.successRate,
+      warningRate: rates.warningRate,
+      runCount: rates.runCount,
+      averageDurationMs: stats.avgDurationMs,
+      activeIncident: incident
+        ? {
+            id: incident.id,
+            incidentType: incident.incidentType,
+            status: incident.status,
+            openedAt: incident.openedAt.toISOString(),
+          }
+        : null,
+      sourceType: source?.type ? String(source.type) : null,
     };
   });
+
+  if (query.sort === "lowest_success_rate") {
+    items = [...items].sort((a, b) => (a.successRate ?? 2) - (b.successRate ?? 2));
+  } else if (query.sort === "longest_avg_duration") {
+    items = [...items].sort((a, b) => (b.averageDurationMs ?? -1) - (a.averageDurationMs ?? -1));
+  }
 
   return { items, total, page: query.page, pageSize: query.pageSize };
 }

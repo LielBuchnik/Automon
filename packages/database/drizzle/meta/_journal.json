@@ -29,6 +29,13 @@
       "when": 1785587942041,
       "tag": "0003_same_luckman",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785589663980,
+      "tag": "0004_goofy_invaders",
+      "breakpoints": true
     }
   ]
 }

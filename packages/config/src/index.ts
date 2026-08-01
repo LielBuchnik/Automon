@@ -50,6 +50,12 @@ export const envSchema = z
       .default("false")
       .transform((value) => value === "true"),
 
+    /** Admin-only evaluate/dispatch helpers. Must stay false in production. */
+    ENABLE_TEST_CLOCK_ENDPOINTS: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+
     API_HOST: z.string().default("0.0.0.0"),
     API_PORT: z.coerce.number().int().positive().default(4000),
 

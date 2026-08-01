@@ -10,3 +10,8 @@ export * from "./monitoring/transitions.js";
 export * from "./monitoring/evaluator.js";
 export * from "./outbox/dispatch.js";
 export * from "./notifications/deliver.js";
+export * from "./ops/stats.js";
+export * from "./ops/time.js";
+export * from "./ops/redact.js";
+export * from "./ops/dashboard.js";
+export * from "./ops/runs.js";

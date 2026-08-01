@@ -23,7 +23,8 @@ describe("automation contracts", () => {
 
   it("parses list query defaults", () => {
     const parsed = listAutomationsQuerySchema.parse({});
-    expect(parsed.sort).toBe("name_asc");
+    expect(parsed.sort).toBe("attention");
+    expect(parsed.quick).toBe("all");
     expect(parsed.page).toBe(1);
     expect(parsed.pageSize).toBe(20);
   });

@@ -70,6 +70,8 @@ export const runs = pgTable(
       table.automationEnvironmentId,
       table.receivedAt,
     ),
+    index("runs_org_received_idx").on(table.organizationId, table.receivedAt),
+    index("runs_org_status_received_idx").on(table.organizationId, table.status, table.receivedAt),
   ],
 );
 
@@ -91,6 +93,7 @@ export const runMetrics = pgTable(
   },
   (table) => [
     index("run_metrics_run_idx").on(table.runId),
+    index("run_metrics_org_name_created_idx").on(table.organizationId, table.name, table.createdAt),
     check(
       "run_metrics_value_present_check",
       sql`${table.numericValue} is not null or ${table.textValue} is not null`,

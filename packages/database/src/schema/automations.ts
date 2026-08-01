@@ -148,6 +148,7 @@ export const automationEnvironments = pgTable(
       .where(
         sql`${table.monitoringEnabled} = true and ${table.missingAt} is not null and ${table.currentHealth} in ('healthy', 'warning', 'failing', 'delayed', 'unknown')`,
       ),
+    index("automation_environments_org_health_idx").on(table.organizationId, table.currentHealth),
   ],
 );
 

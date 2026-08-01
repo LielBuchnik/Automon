@@ -23,7 +23,9 @@ export function ApiKeySection({
     keyId: string;
     name: string;
     createdAt: string;
+    expiresAt: string | null;
     revokedAt: string | null;
+    lastUsedAt: string | null;
   }[];
 }) {
   const [pending, startTransition] = useTransition();
@@ -112,14 +114,20 @@ export function ApiKeySection({
             {existingKeys.map((key) => (
               <li
                 key={key.id}
-                className="flex justify-between gap-4 border-t border-[var(--border)] pt-2"
+                className="flex flex-col gap-1 border-t border-[var(--border)] pt-2 sm:flex-row sm:justify-between"
               >
                 <span>
                   {key.name} · <code className="text-xs">{key.keyId.slice(0, 8)}…</code>
                   {key.revokedAt ? " · revoked" : ""}
                 </span>
                 <span className="text-xs text-ink-500">
-                  {new Date(key.createdAt).toLocaleString()}
+                  Created {new Date(key.createdAt).toLocaleString()}
+                  {key.lastUsedAt
+                    ? ` · Last used ${new Date(key.lastUsedAt).toLocaleString()}`
+                    : " · Never used"}
+                  {key.expiresAt
+                    ? ` · Expires ${new Date(key.expiresAt).toLocaleString()}`
+                    : " · No expiration"}
                 </span>
               </li>
             ))}

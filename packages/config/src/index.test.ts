@@ -26,6 +26,13 @@ describe("loadEnv", () => {
     expect(env.SEED_ORG_SLUG).toBe("automon-demo");
     expect(env.WEB_PORT).toBe(3000);
     expect(env.POSTGRES_HOST_PORT).toBe(5433);
+    expect(env.ENABLE_TEST_CLOCK_ENDPOINTS).toBe(false);
+  });
+
+  it("enables test clock endpoints only when explicitly true", () => {
+    expect(
+      loadEnv({ ...validEnv, ENABLE_TEST_CLOCK_ENDPOINTS: "true" }).ENABLE_TEST_CLOCK_ENDPOINTS,
+    ).toBe(true);
   });
 
   it("rejects missing DATABASE_URL", () => {

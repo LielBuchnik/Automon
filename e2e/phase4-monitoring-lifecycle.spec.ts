@@ -12,7 +12,9 @@ test("Phase 4 lifecycle: delayed → missing → notify → recover", async ({ p
   await page.getByLabel("Email").fill("admin@automon.local");
   await page.getByLabel("Password").fill("password123");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Authenticated")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible({
+    timeout: 30_000,
+  });
 
   await page.goto("/automations/new");
   await page.getByLabel("Name").fill(name);
@@ -27,6 +29,7 @@ test("Phase 4 lifecycle: delayed → missing → notify → recover", async ({ p
   await page.getByRole("button", { name: "Create automation" }).click();
   await expect(page).toHaveURL(new RegExp(`/automations/${slug}$`));
 
+  await page.getByRole("link", { name: "Integration" }).click();
   await page.getByLabel("Key name").fill(`e2e-key-${suffix}`);
   await page.getByRole("button", { name: "Generate API key" }).click();
   const keyLocator = page.getByTestId("revealed-api-key");

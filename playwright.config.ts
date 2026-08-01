@@ -35,6 +35,7 @@ export default defineConfig({
         API_URL: apiUrl,
         WEB_URL: webUrl,
         BETTER_AUTH_URL: webUrl,
+        ENABLE_TEST_CLOCK_ENDPOINTS: "true",
       },
     },
     {
@@ -48,6 +49,7 @@ export default defineConfig({
         BETTER_AUTH_URL: webUrl,
         NEXT_PUBLIC_BETTER_AUTH_URL: webUrl,
         API_URL: apiUrl,
+        ENABLE_TEST_CLOCK_ENDPOINTS: "true",
       },
     },
   ],

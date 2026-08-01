@@ -12,7 +12,9 @@ test("admin generates key, submits report, sees healthy state", async ({ page, r
   await page.getByLabel("Email").fill("admin@automon.local");
   await page.getByLabel("Password").fill("password123");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Authenticated")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible({
+    timeout: 30_000,
+  });
 
   await page.goto("/automations/new");
   await page.getByLabel("Name").fill(name);
@@ -28,6 +30,7 @@ test("admin generates key, submits report, sees healthy state", async ({ page, r
   await expect(page).toHaveURL(new RegExp(`/automations/${slug}$`));
   await expect(page.getByText("Waiting for first report")).toBeVisible();
 
+  await page.getByRole("link", { name: "Integration" }).click();
   await page.getByLabel("Key name").fill(`e2e-key-${suffix}`);
   await page.getByRole("button", { name: "Generate API key" }).click();
   const keyLocator = page.getByTestId("revealed-api-key");
@@ -52,7 +55,7 @@ test("admin generates key, submits report, sees healthy state", async ({ page, r
   expect(body.data.health).toBe("healthy");
   expect(body.data.duplicate).toBe(false);
 
-  await page.reload();
+  await page.goto(`/automations/${slug}`);
   await expect(page.getByText("Waiting for first report")).toHaveCount(0);
   await expect(page.getByText("Healthy").first()).toBeVisible();
   await expect(page.getByTestId("latest-report-status")).toHaveText("success");

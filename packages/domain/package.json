@@ -11,6 +11,10 @@
     "./validation": {
       "types": "./dist/validation.d.ts",
       "default": "./dist/validation.js"
+    },
+    "./ops": {
+      "types": "./dist/ops/client.d.ts",
+      "default": "./dist/ops/client.js"
     }
   },
   "scripts": {
