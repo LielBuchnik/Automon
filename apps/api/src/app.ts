@@ -7,6 +7,7 @@ import type { Database } from "@automon/database";
 import type { Logger } from "@automon/logger";
 import { parseApiKeyToken } from "@automon/domain";
 import type { Redis } from "ioredis";
+import { registerOpenApi } from "./openapi.js";
 import { registerApiKeyRoutes } from "./routes/api-keys.js";
 import { registerAutomationRoutes } from "./routes/automations.js";
 import { registerHealthRoutes } from "./routes/health.js";
@@ -66,6 +67,7 @@ export async function buildApp(deps: AppDeps) {
     }),
   });
 
+  await registerOpenApi(app, deps.env);
   await registerHealthRoutes(app, deps);
   await registerAutomationRoutes(app, deps);
   await registerApiKeyRoutes(app, deps);

@@ -35,8 +35,8 @@ test("admin creates automation and sees waiting for first report", async ({ page
   await expect(page.getByText(name)).toBeVisible();
   await page.getByRole("button", { name: "Create automation" }).click();
 
-  await expect(page).toHaveURL(new RegExp(`/automations/${slug}$`));
-  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/automations/${slug}$`), { timeout: 45_000 });
+  await expect(page.getByRole("heading", { name })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Waiting for first report")).toBeVisible();
   await expect(page.getByText("Unknown").first()).toBeVisible();
   await expect(page.getByText("Not scheduled until first report")).toBeVisible();

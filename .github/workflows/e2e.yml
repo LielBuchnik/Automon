@@ -1,0 +1,108 @@
+name: E2E
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    name: Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: automon
+          POSTGRES_PASSWORD: automon
+          POSTGRES_DB: automon
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U automon -d automon"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      LOG_LEVEL: info
+      CI: "true"
+      DATABASE_URL: postgresql://automon:automon@localhost:5432/automon
+      REDIS_URL: redis://localhost:6379
+      PLAYWRIGHT_WEB_PORT: "3010"
+      PLAYWRIGHT_API_PORT: "4010"
+      PLAYWRIGHT_WEB_URL: http://localhost:3010
+      PLAYWRIGHT_API_URL: http://localhost:4010
+      BETTER_AUTH_URL: http://localhost:3010
+      WEB_URL: http://localhost:3010
+      API_URL: http://localhost:4010
+      NEXT_PUBLIC_BETTER_AUTH_URL: http://localhost:3010
+      API_HOST: 127.0.0.1
+      API_PORT: "4010"
+      BETTER_AUTH_SECRET: e2e-automon-better-auth-secret-min-32ch
+      API_KEY_PEPPER: e2e-automon-api-key-pepper-min-32chars-x
+      NOTIFICATION_ENCRYPTION_KEY: f1e2d3c4b5a697887766554433221100f1e2d3c4b5a697887766554433221100
+      ENABLE_TEST_CLOCK_ENDPOINTS: "true"
+      ALLOW_PRIVATE_WEBHOOK_URLS: "false"
+      SEED_ADMIN_EMAIL: admin@automon.local
+      SEED_ADMIN_PASSWORD: password123
+      SEED_MEMBER_EMAIL: member@automon.local
+      SEED_MEMBER_PASSWORD: password123
+      SEED_VIEWER_EMAIL: viewer@automon.local
+      SEED_VIEWER_PASSWORD: password123
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Migrate database
+        run: pnpm db:migrate
+
+      - name: Seed demo data
+        run: pnpm db:seed
+
+      - name: Run Playwright tests
+        run: pnpm test:e2e
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

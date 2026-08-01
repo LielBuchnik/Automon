@@ -55,6 +55,7 @@ services:
       - .env
     environment:
       NODE_ENV: development
+      ALLOW_DEMO_SEED: "true"
       DATABASE_URL: postgresql://automon:automon@postgres:5432/automon
       REDIS_URL: redis://redis:6379
       BETTER_AUTH_URL: http://localhost:${WEB_PORT:-3000}

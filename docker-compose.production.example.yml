@@ -1,0 +1,157 @@
+# EXAMPLE ONLY — do not use with real secrets committed to git.
+# Copy to a private deploy path, replace every REPLACE_ME value, and inject
+# secrets from your platform secret store.
+#
+# Host port defaults match .env.example:
+#   WEB_PORT=3000  API_HOST_PORT=4000  POSTGRES_HOST_PORT=5433  REDIS_HOST_PORT=6379
+#
+# License: Apache-2.0
+
+name: automon-production-example
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: automon
+      POSTGRES_PASSWORD: REPLACE_ME_DB_PASSWORD
+      POSTGRES_DB: automon
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U automon -d automon"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://automon:REPLACE_ME_DB_PASSWORD@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      BETTER_AUTH_SECRET: REPLACE_ME_BETTER_AUTH_SECRET_32CHARS_MIN
+      API_KEY_PEPPER: REPLACE_ME_API_KEY_PEPPER_32CHARS_MIN
+      NOTIFICATION_ENCRYPTION_KEY: REPLACE_ME_64_HEX_CHARS_OR_BASE64_32_BYTES
+      BETTER_AUTH_URL: https://app.example.com
+      WEB_URL: https://app.example.com
+      API_URL: https://api.example.com
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      DATABASE_URL: postgresql://automon:REPLACE_ME_DB_PASSWORD@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      API_HOST: 0.0.0.0
+      API_PORT: 4000
+      BETTER_AUTH_SECRET: REPLACE_ME_BETTER_AUTH_SECRET_32CHARS_MIN
+      API_KEY_PEPPER: REPLACE_ME_API_KEY_PEPPER_32CHARS_MIN
+      NOTIFICATION_ENCRYPTION_KEY: REPLACE_ME_64_HEX_CHARS_OR_BASE64_32_BYTES
+      BETTER_AUTH_URL: https://app.example.com
+      WEB_URL: https://app.example.com
+      API_URL: https://api.example.com
+      ALLOW_PRIVATE_WEBHOOK_URLS: "false"
+      ENABLE_TEST_CLOCK_ENDPOINTS: "false"
+      # ENABLE_OPENAPI: "false"   # default off in production; set "true" only if intentional
+    ports:
+      - "${API_HOST_PORT:-4000}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      DATABASE_URL: postgresql://automon:REPLACE_ME_DB_PASSWORD@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      BETTER_AUTH_SECRET: REPLACE_ME_BETTER_AUTH_SECRET_32CHARS_MIN
+      API_KEY_PEPPER: REPLACE_ME_API_KEY_PEPPER_32CHARS_MIN
+      NOTIFICATION_ENCRYPTION_KEY: REPLACE_ME_64_HEX_CHARS_OR_BASE64_32_BYTES
+      BETTER_AUTH_URL: https://app.example.com
+      WEB_URL: https://app.example.com
+      API_URL: https://api.example.com
+      ALLOW_PRIVATE_WEBHOOK_URLS: "false"
+      ENABLE_TEST_CLOCK_ENDPOINTS: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://automon:REPLACE_ME_DB_PASSWORD@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      BETTER_AUTH_SECRET: REPLACE_ME_BETTER_AUTH_SECRET_32CHARS_MIN
+      API_KEY_PEPPER: REPLACE_ME_API_KEY_PEPPER_32CHARS_MIN
+      NOTIFICATION_ENCRYPTION_KEY: REPLACE_ME_64_HEX_CHARS_OR_BASE64_32_BYTES
+      BETTER_AUTH_URL: https://app.example.com
+      WEB_URL: https://app.example.com
+      API_URL: https://api.example.com
+      NEXT_PUBLIC_BETTER_AUTH_URL: https://app.example.com
+      PORT: 3000
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

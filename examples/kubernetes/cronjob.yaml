@@ -1,0 +1,58 @@
+# Example CronJob that runs work and reports to AutoMon via curl.
+# Replace placeholders; never commit real API keys.
+# License: Apache-2.0
+
+apiVersion: v1
+kind: Secret
+metadata:
+  name: automon-reporting
+  namespace: default
+type: Opaque
+stringData:
+  AUTOMON_API_URL: "https://api.example.com"
+  AUTOMON_API_KEY: "am_live_replace_me"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: automon-example-job
+  namespace: default
+spec:
+  schedule: "0 6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: job
+              image: curlimages/curl:8.12.1
+              envFrom:
+                - secretRef:
+                    name: automon-reporting
+              env:
+                - name: POD_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -euo pipefail
+                  # Replace with your real workload image/command.
+                  echo "work ok"
+                  STATUS=success
+                  MESSAGE="Kubernetes CronJob completed"
+                  curl -sS -X POST "${AUTOMON_API_URL}/api/v1/reports" \
+                    -H "Authorization: Bearer ${AUTOMON_API_KEY}" \
+                    -H "Content-Type: application/json" \
+                    -d "{
+                      \"status\": \"${STATUS}\",
+                      \"message\": \"${MESSAGE}\",
+                      \"externalRunId\": \"${POD_NAME}\",
+                      \"source\": { \"type\": \"kubernetes\", \"jobName\": \"automon-example-job\" }
+                    }"

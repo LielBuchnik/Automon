@@ -12,6 +12,7 @@ import {
   teams,
   user,
 } from "./schema/index.js";
+import { seedDemoScenarios } from "./seed-demo-scenarios.js";
 
 const env = loadEnv();
 assertDemoSeedAllowed(env);
@@ -159,16 +160,38 @@ async function main() {
       }
     }
 
-    const existingTeam = await db.query.teams.findFirst({
+    let team = await db.query.teams.findFirst({
       where: and(eq(teams.organizationId, org.id), eq(teams.slug, "platform")),
     });
-    if (!existingTeam) {
-      await db.insert(teams).values({
-        organizationId: org.id,
-        name: "Platform",
-        slug: "platform",
-      });
+    if (!team) {
+      const [createdTeam] = await db
+        .insert(teams)
+        .values({
+          organizationId: org.id,
+          name: "Platform",
+          slug: "platform",
+        })
+        .returning();
+      team = createdTeam!;
       logger.info({ slug: "platform" }, "Created seed team");
+    }
+
+    const adminUser = await db.query.user.findFirst({
+      where: eq(user.email, env.SEED_ADMIN_EMAIL),
+    });
+    const production = await db.query.environments.findFirst({
+      where: and(eq(environments.organizationId, org.id), eq(environments.slug, "production")),
+    });
+    if (adminUser && production) {
+      await seedDemoScenarios(db, {
+        organizationId: org.id,
+        adminUserId: adminUser.id,
+        productionEnvironmentId: production.id,
+        teamId: team.id,
+        apiKeyPepper: env.API_KEY_PEPPER,
+        notificationEncryptionKey: env.NOTIFICATION_ENCRYPTION_KEY,
+      });
+      logger.info("Seeded demo automation scenarios");
     }
 
     logger.info("Seed complete");

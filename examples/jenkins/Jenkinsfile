@@ -1,0 +1,55 @@
+// Example Jenkins pipeline that reports outcomes to AutoMon.
+// Bind AUTOMON_API_URL and AUTOMON_API_KEY via Jenkins credentials.
+// Never hardcode am_live_ keys. License: Apache-2.0.
+
+pipeline {
+  agent any
+
+  environment {
+    AUTOMON_API_URL = credentials('automon-api-url')
+    AUTOMON_API_KEY = credentials('automon-api-key')
+  }
+
+  stages {
+    stage('Work') {
+      steps {
+        sh 'set -euo pipefail; echo "Run your automation here"'
+      }
+    }
+  }
+
+  post {
+    success {
+      script { reportToAutoMon('success', "Jenkins ${env.JOB_NAME} #${env.BUILD_NUMBER} succeeded", null) }
+    }
+    unstable {
+      script { reportToAutoMon('warning', "Jenkins ${env.JOB_NAME} #${env.BUILD_NUMBER} unstable", 'medium') }
+    }
+    failure {
+      script { reportToAutoMon('failure', "Jenkins ${env.JOB_NAME} #${env.BUILD_NUMBER} failed", 'high') }
+    }
+  }
+}
+
+void reportToAutoMon(String status, String message, String severity) {
+  def severityJson = severity ? ",\"severity\":\"${severity}\"" : ''
+  sh """
+    set -euo pipefail
+    curl -sS -X POST "\${AUTOMON_API_URL}/api/v1/reports" \\
+      -H "Authorization: Bearer \${AUTOMON_API_KEY}" \\
+      -H "Content-Type: application/json" \\
+      -d @- <<EOF
+{
+  "status": "${status}",
+  "message": "${message}",
+  "externalRunId": "${env.JOB_NAME}-${env.BUILD_NUMBER}"${severityJson},
+  "source": {
+    "type": "jenkins",
+    "jobName": "${env.JOB_NAME}",
+    "buildNumber": "${env.BUILD_NUMBER}",
+    "url": "${env.BUILD_URL}"
+  }
+}
+EOF
+  """
+}

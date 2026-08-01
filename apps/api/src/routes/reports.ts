@@ -21,6 +21,91 @@ export async function registerReportRoutes(app: FastifyInstance, deps: AppDeps) 
   app.post(
     "/api/v1/reports",
     {
+      schema: {
+        tags: ["reports"],
+        summary: "Ingest a structured automation report",
+        description:
+          "Authenticate with a Bearer API key. Returns 201 for a new run and 200 for an idempotent duplicate.",
+        security: [{ bearerApiKey: [] }],
+        body: {
+          type: "object",
+          required: ["status", "message"],
+          properties: {
+            schemaVersion: { type: "integer", enum: [1] },
+            status: { type: "string", enum: ["success", "warning", "failure"] },
+            message: { type: "string" },
+            externalRunId: { type: "string" },
+            idempotencyKey: { type: "string" },
+            severity: { type: "string", enum: ["low", "medium", "high", "critical"] },
+            summary: { type: "string" },
+            startedAt: { type: "string", format: "date-time" },
+            finishedAt: { type: "string", format: "date-time" },
+            durationMs: { type: "integer", nullable: true },
+            metrics: { type: "object", additionalProperties: true },
+            errors: { type: "array", items: { type: "object", additionalProperties: true } },
+            warnings: { type: "array", items: { type: "object", additionalProperties: true } },
+            artifacts: { type: "array", items: { type: "object", additionalProperties: true } },
+            payload: { type: "object", additionalProperties: true },
+            metadata: { type: "object", additionalProperties: true },
+            source: { type: "object", additionalProperties: true, nullable: true },
+            git: { type: "object", additionalProperties: true, nullable: true },
+          },
+        },
+        response: {
+          201: {
+            type: "object",
+            properties: {
+              data: { type: "object", additionalProperties: true },
+            },
+          },
+          200: {
+            type: "object",
+            properties: {
+              data: { type: "object", additionalProperties: true },
+            },
+          },
+          400: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+          401: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+          403: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+          404: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+          409: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+          413: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+          422: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+          429: {
+            type: "object",
+            properties: {
+              statusCode: { type: "integer" },
+              error: { type: "string" },
+              message: { type: "string" },
+            },
+          },
+          500: {
+            type: "object",
+            properties: { error: { type: "string" } },
+          },
+        },
+      },
       config: {
         rateLimit: {
           max: deps.env.REPORT_RATE_LIMIT_MAX,

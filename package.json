@@ -1,6 +1,8 @@
 {
   "name": "automon",
+  "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "packageManager": "pnpm@10.33.2",
   "engines": {
     "node": ">=22"
@@ -17,8 +19,10 @@
     "db:generate": "pnpm --filter @automon/database generate",
     "db:migrate": "pnpm --filter @automon/database migrate",
     "db:seed": "pnpm --filter @automon/database seed",
+    "openapi:export": "pnpm --filter @automon/api openapi:export",
     "docker:up": "docker compose up --build",
-    "docker:down": "docker compose down -v"
+    "docker:down": "docker compose down -v",
+    "smoke:release": "node scripts/release-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

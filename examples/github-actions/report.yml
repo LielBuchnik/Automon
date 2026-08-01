@@ -1,0 +1,73 @@
+# Example workflow: run work, then report status to AutoMon.
+# Repository secrets: AUTOMON_API_URL, AUTOMON_API_KEY
+# Never commit real keys. License: Apache-2.0.
+
+name: Report to AutoMon
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *"
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run automation
+        id: work
+        run: |
+          set -euo pipefail
+          echo "Run your job here"
+          echo "outcome=success" >> "$GITHUB_OUTPUT"
+
+      - name: Report success to AutoMon
+        if: success()
+        env:
+          AUTOMON_API_URL: ${{ secrets.AUTOMON_API_URL }}
+          AUTOMON_API_KEY: ${{ secrets.AUTOMON_API_KEY }}
+        run: |
+          set -euo pipefail
+          curl -sS -X POST "${AUTOMON_API_URL}/api/v1/reports" \
+            -H "Authorization: Bearer ${AUTOMON_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d @- <<EOF
+          {
+            "status": "success",
+            "message": "GitHub Actions ${{ github.workflow }} succeeded",
+            "externalRunId": "${{ github.run_id }}-${{ github.run_attempt }}",
+            "source": {
+              "type": "github-actions",
+              "jobName": "${{ github.workflow }}",
+              "url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            },
+            "git": {
+              "repository": "${{ github.repository }}",
+              "branch": "${{ github.ref_name }}",
+              "commitSha": "${{ github.sha }}"
+            }
+          }
+          EOF
+
+      - name: Report failure to AutoMon
+        if: failure()
+        env:
+          AUTOMON_API_URL: ${{ secrets.AUTOMON_API_URL }}
+          AUTOMON_API_KEY: ${{ secrets.AUTOMON_API_KEY }}
+        run: |
+          set -euo pipefail
+          curl -sS -X POST "${AUTOMON_API_URL}/api/v1/reports" \
+            -H "Authorization: Bearer ${AUTOMON_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d @- <<EOF
+          {
+            "status": "failure",
+            "severity": "high",
+            "message": "GitHub Actions ${{ github.workflow }} failed",
+            "externalRunId": "${{ github.run_id }}-${{ github.run_attempt }}-failure",
+            "source": {
+              "type": "github-actions",
+              "jobName": "${{ github.workflow }}",
+              "url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            }
+          }
+          EOF

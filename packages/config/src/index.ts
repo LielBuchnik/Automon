@@ -74,6 +74,15 @@ export const envSchema = z
       .default("false")
       .transform((value) => value === "true"),
 
+    /**
+     * Expose Swagger UI at /documentation.
+     * Defaults on outside production; set ENABLE_OPENAPI=true to force-enable in production.
+     */
+    ENABLE_OPENAPI: z
+      .enum(["true", "false"])
+      .optional()
+      .transform((value) => (value === undefined ? undefined : value === "true")),
+
     API_HOST: z.string().default("0.0.0.0"),
     API_PORT: z.coerce.number().int().positive().default(4000),
 
