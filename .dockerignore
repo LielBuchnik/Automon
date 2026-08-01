@@ -1,0 +1,11 @@
+node_modules
+.turbo
+.git
+.next
+dist
+coverage
+.env
+.env.local
+*.log
+README.md
+LICENSE

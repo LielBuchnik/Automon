@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1785545833774,
+      "tag": "0000_busy_reaper",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1785585339387,
+      "tag": "0001_flat_star_brand",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1785586484652,
+      "tag": "0002_wandering_quasar",
+      "breakpoints": true
+    }
+  ]
+}

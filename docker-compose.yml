@@ -1,0 +1,151 @@
+name: automon
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: automon
+      POSTGRES_PASSWORD: automon
+      POSTGRES_DB: automon
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U automon -d automon"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://automon:automon@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      BETTER_AUTH_URL: http://localhost:${WEB_PORT:-3000}
+      WEB_URL: http://localhost:${WEB_PORT:-3000}
+      API_URL: http://api:4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  seed:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+    command: ["pnpm", "--filter", "@automon/database", "seed"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://automon:automon@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      BETTER_AUTH_URL: http://localhost:${WEB_PORT:-3000}
+      WEB_URL: http://localhost:${WEB_PORT:-3000}
+      API_URL: http://api:4000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://automon:automon@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      API_HOST: 0.0.0.0
+      API_PORT: 4000
+      BETTER_AUTH_URL: http://localhost:${WEB_PORT:-3000}
+      WEB_URL: http://localhost:${WEB_PORT:-3000}
+      API_URL: http://localhost:${API_HOST_PORT:-4000}
+    ports:
+      - "${API_HOST_PORT:-4000}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://automon:automon@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      BETTER_AUTH_URL: http://localhost:${WEB_PORT:-3000}
+      WEB_URL: http://localhost:${WEB_PORT:-3000}
+      API_URL: http://api:4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://automon:automon@postgres:5432/automon
+      REDIS_URL: redis://redis:6379
+      BETTER_AUTH_URL: http://localhost:${WEB_PORT:-3000}
+      WEB_URL: http://localhost:${WEB_PORT:-3000}
+      API_URL: http://localhost:${API_HOST_PORT:-4000}
+      NEXT_PUBLIC_BETTER_AUTH_URL: http://localhost:${WEB_PORT:-3000}
+      PORT: 3000
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
