@@ -46,7 +46,7 @@
     "prepublishOnly": "pnpm run build && pnpm run test"
   },
   "devDependencies": {
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.1.2",
     "@eslint/js": "^9.28.0",
     "eslint": "^9.28.0",
     "typescript": "^5.8.3",
